@@ -56,9 +56,10 @@ const useAppStore = create((set, get) => ({
 
   addNodeToCanvas: (definition, position) => {
     const id = `${definition.id}-${Date.now()}`
+    const nodeType = definition.nodeType || 'modesNode'
     const newNode = {
       id,
-      type: 'modesNode',
+      type: nodeType,
       position: position || { x: 200 + Math.random() * 200, y: 100 + Math.random() * 200 },
       data: {
         definitionId: definition.id,

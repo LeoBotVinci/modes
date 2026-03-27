@@ -1,14 +1,13 @@
 {
   "id": "copy-files",
   "name": "Copy Files",
-  "description": "Copies all files from an input folder to an output folder",
-  "version": "1.0.0",
+  "description": "Copies selected files to a destination folder",
+  "version": "2.0.0",
   "color": "#059669",
   "icon": "📋",
   "category": "Files",
   "inputs": [
-    { "id": "source", "label": "Source Folder", "type": "folder" },
-    { "id": "destination", "label": "Destination Folder", "type": "folder" }
+    { "id": "files", "label": "Files In", "type": "json" }
   ],
   "outputs": [
     { "id": "result", "label": "Result", "type": "string" }

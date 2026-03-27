@@ -1,15 +1,34 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useEffect } from 'react'
 import ReactFlow, {
   Background,
   Controls,
   MiniMap,
   BackgroundVariant,
+  useReactFlow,
 } from 'reactflow'
 import 'reactflow/dist/style.css'
 import NodeRenderer from './NodeRenderer'
+import FolderNodeRenderer from './FolderNodeRenderer'
 import useAppStore from '../store/useAppStore'
 
-const nodeTypes = { modesNode: NodeRenderer }
+const nodeTypes = { modesNode: NodeRenderer, folderNode: FolderNodeRenderer }
+
+function KeyboardControls() {
+  const { zoomIn, zoomOut, fitView } = useReactFlow()
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+      if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomIn() }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomOut() }
+      if (e.key === '0' || e.key === ')') { e.preventDefault(); fitView({ padding: 0.2 }) }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [zoomIn, zoomOut, fitView])
+
+  return null
+}
 
 export default function Canvas() {
   const nodes = useAppStore(s => s.nodes)
@@ -53,6 +72,11 @@ export default function Canvas() {
     setSelectedNodeId(null)
   }, [setSelectedNodeId])
 
+  const onEdgeContextMenu = useCallback((event, edge) => {
+    event.preventDefault()
+    onEdgesChange([{ id: edge.id, type: 'remove' }])
+  }, [onEdgesChange])
+
   return (
     <div ref={reactFlowWrapper} style={{ width: '100%', height: '100%' }}>
       <ReactFlow
@@ -66,12 +90,14 @@ export default function Canvas() {
         onDrop={onDrop}
         onNodeClick={onNodeClick}
         onPaneClick={onPaneClick}
+        onEdgeContextMenu={onEdgeContextMenu}
         fitView
         deleteKeyCode="Delete"
         defaultEdgeOptions={{ animated: true, style: { stroke: '#6366f1', strokeWidth: 2 } }}
       >
         <Background variant={BackgroundVariant.Dots} color="#333" gap={20} size={1} />
         <Controls style={{ background: '#1e1e1e', border: '1px solid #333', borderRadius: 8 }} />
+        <KeyboardControls />
         <MiniMap
           nodeColor={(node) => {
             const defs = useAppStore.getState().nodeDefinitions

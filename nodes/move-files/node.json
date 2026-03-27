@@ -1,0 +1,19 @@
+{
+  "id": "move-files",
+  "name": "Move Files",
+  "description": "Moves selected files to a destination folder",
+  "version": "2.0.0",
+  "color": "#0284c7",
+  "icon": "📦",
+  "category": "Files",
+  "inputs": [
+    { "id": "files", "label": "Files In", "type": "json" }
+  ],
+  "outputs": [
+    { "id": "result", "label": "Result", "type": "string" }
+  ],
+  "run": {
+    "type": "command",
+    "cmd": "node index.js"
+  }
+}

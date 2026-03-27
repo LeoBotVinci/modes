@@ -27,6 +27,25 @@ function createWindow() {
   }
 }
 
+// --- File System Helpers ---
+
+ipcMain.handle("fs:list", async (_, folderPath) => {
+  try {
+    const resolved = path.resolve(folderPath);
+    if (!fs.existsSync(resolved)) return { success: false, error: "Folder not found" };
+    const entries = fs.readdirSync(resolved, { withFileTypes: true });
+    const files = entries.map(entry => ({
+      name: entry.name,
+      path: path.join(resolved, entry.name),
+      isDirectory: entry.isDirectory(),
+      size: entry.isDirectory() ? 0 : fs.statSync(path.join(resolved, entry.name)).size,
+    }));
+    return { success: true, files };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
 // --- Node Registry ---
 
 function getRegistryPath() {
@@ -46,12 +65,36 @@ function saveRegistry(entries) {
 }
 
 ipcMain.handle("registry:list", () => {
-  return loadRegistry().map(entry => {
+  const registered = loadRegistry().map(entry => {
     try {
       const manifest = JSON.parse(fs.readFileSync(path.join(entry.path, "node.json"), "utf8"));
       return { ...manifest, _path: entry.path };
     } catch { return null; }
   }).filter(Boolean);
+
+  // Auto-discover built-in nodes from the project's nodes/ directory
+  // In dev: app.getAppPath() → .vite/build, so walk up to project root
+  let projectRoot = app.getAppPath();
+  if (projectRoot.includes(".vite")) {
+    projectRoot = path.resolve(projectRoot, "..", "..");
+  }
+  const builtInDir = path.join(projectRoot, "nodes");
+  let builtIn = [];
+  if (fs.existsSync(builtInDir)) {
+    const dirs = fs.readdirSync(builtInDir, { withFileTypes: true }).filter(d => d.isDirectory());
+    for (const dir of dirs) {
+      const manifestPath = path.join(builtInDir, dir.name, "node.json");
+      if (!fs.existsSync(manifestPath)) continue;
+      try {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+        // Skip if already in the user registry
+        if (registered.some(r => r.id === manifest.id)) continue;
+        builtIn.push({ ...manifest, _path: path.join(builtInDir, dir.name) });
+      } catch { /* skip malformed */ }
+    }
+  }
+
+  return [...builtIn, ...registered];
 });
 
 ipcMain.handle("registry:add", async () => {
@@ -119,21 +162,90 @@ ipcMain.handle("pipeline:load", async () => {
 ipcMain.handle("pipeline:run", async (event, { nodes, edges, nodeDefinitions }) => {
   const sorted = topologicalSort(nodes, edges);
   const outputs = {};
+
+  // Pre-resolve data-source nodes (no run command) so their values are available
+  // to upstream action nodes that connect to them (supports left-to-right flow)
+  const dataSourceValues = {};
+  for (const node of nodes) {
+    const def = nodeDefinitions.find(d => d.id === node.data.definitionId);
+    if (def && (!def.run || !def.run.cmd)) {
+      dataSourceValues[node.id] = { ...node.data.inputValues };
+    }
+  }
+
   for (const node of sorted) {
     const def = nodeDefinitions.find(d => d.id === node.data.definitionId);
     if (!def) continue;
     const inputs = {};
     for (const input of (def.inputs || [])) {
       const edge = edges.find(e => e.target === node.id && e.targetHandle === input.id);
-      inputs[input.id] = edge
-        ? ((outputs[edge.source] || {})[edge.sourceHandle] ?? "")
-        : (node.data.inputValues?.[input.id] ?? "");
+      if (edge) {
+        inputs[input.id] = (outputs[edge.source] || {})[edge.sourceHandle] ?? "";
+      } else {
+        inputs[input.id] = node.data.inputValues?.[input.id] ?? "";
+      }
     }
-    event.sender.send("pipeline:log", { nodeId: node.id, message: `▶ Running: ${def.name}`, type: "info" });
+
+    // Auto-inject destination from downstream data-source folder nodes
+    if (def.run && def.run.cmd && !inputs.destination) {
+      // Method 1: Check edges from this node to data-source nodes
+      const outEdges = edges.filter(e => e.source === node.id);
+      for (const e of outEdges) {
+        const targetNode = nodes.find(x => x.id === e.target);
+        if (!targetNode) continue;
+        const targetDef = nodeDefinitions.find(x => x.id === targetNode.data.definitionId);
+        if (!targetDef || (targetDef.run && targetDef.run.cmd)) continue;
+        const destPath = targetNode.data.inputValues?.folder_path;
+        if (destPath) {
+          inputs.destination = destPath;
+          break;
+        }
+      }
+      // Method 2: If still no destination, find any unconnected folder data-source
+      // that isn't already providing input to this node
+      if (!inputs.destination) {
+        const inputSourceIds = new Set(
+          edges.filter(e => e.target === node.id).map(e => e.source)
+        );
+        for (const n of nodes) {
+          if (inputSourceIds.has(n.id)) continue;
+          if (n.id === node.id) continue;
+          const nDef = nodeDefinitions.find(x => x.id === n.data.definitionId);
+          if (!nDef || (nDef.run && nDef.run.cmd)) continue;
+          const destPath = n.data.inputValues?.folder_path;
+          if (destPath) {
+            inputs.destination = destPath;
+            break;
+          }
+        }
+      }
+      if (inputs.destination) {
+        event.sender.send("pipeline:log", {
+          nodeId: node.id, message: `↳ destination ← ${inputs.destination}`, type: "info",
+        });
+      }
+    }
+
+    event.sender.send("pipeline:log", { nodeId: node.id, message: `▶ Running: ${def.name} | inputs: ${JSON.stringify(Object.keys(inputs))}`, type: "info" });
     try {
-      const result = await runNode(def, inputs, msg => {
-        event.sender.send("pipeline:log", { nodeId: node.id, message: msg, type: "stdout" });
-      });
+      let result;
+      if (!def.run || !def.run.cmd) {
+        // Data-source node (e.g., folder) — build outputs from inputValues
+        result = { ...node.data.inputValues, ...inputs };
+        // For folder nodes: generate all_files by listing the folder
+        const folderPath = result.folder_path;
+        if (folderPath && fs.existsSync(folderPath)) {
+          const allFiles = fs.readdirSync(folderPath, { withFileTypes: true })
+            .filter(e => e.isFile())
+            .map(e => path.join(folderPath, e.name));
+          result.all_files = JSON.stringify(allFiles);
+        }
+        event.sender.send("pipeline:log", { nodeId: node.id, message: `↳ ${Object.keys(result).join(", ")}`, type: "stdout" });
+      } else {
+        result = await runNode(def, inputs, msg => {
+          event.sender.send("pipeline:log", { nodeId: node.id, message: msg, type: "stdout" });
+        });
+      }
       outputs[node.id] = result;
       event.sender.send("pipeline:log", { nodeId: node.id, message: `✓ ${def.name} completed`, type: "success" });
     } catch (err) {

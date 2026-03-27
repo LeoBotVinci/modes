@@ -1,0 +1,17 @@
+{
+  "id": "folder",
+  "name": "Folder",
+  "description": "Browse a folder, view files, and select specific files to pass downstream",
+  "version": "1.1.0",
+  "color": "#f59e0b",
+  "icon": "📂",
+  "category": "Files",
+  "nodeType": "folderNode",
+  "inputs": [
+    { "id": "folder_path", "label": "Files In", "type": "folder" }
+  ],
+  "outputs": [
+    { "id": "selected_files", "label": "Selected Files", "type": "json" },
+    { "id": "all_files", "label": "Entire Folder", "type": "json" }
+  ]
+}

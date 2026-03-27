@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld("modesAPI", {
   dialog: {
     openPath: (opts) => ipcRenderer.invoke("dialog:openPath", opts),
   },
+  fs: {
+    list: (folderPath) => ipcRenderer.invoke("fs:list", folderPath),
+  },
   pipeline: {
     run: (data) => ipcRenderer.invoke("pipeline:run", data),
     save: (data, defaultName) => ipcRenderer.invoke("pipeline:save", { data, defaultName }),

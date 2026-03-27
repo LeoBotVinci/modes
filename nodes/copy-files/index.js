@@ -1,29 +1,41 @@
-import { cpSync, existsSync, mkdirSync } from 'fs'
-import { resolve } from 'path'
+import { copyFileSync, existsSync, mkdirSync } from 'fs'
+import { join, resolve, basename } from 'path'
 
-const source = process.env.MODES_INPUT_SOURCE
+const filesRaw = process.env.MODES_INPUT_FILES
 const destination = process.env.MODES_INPUT_DESTINATION
 
-if (!source || !destination) {
-  console.error('Missing MODES_INPUT_SOURCE or MODES_INPUT_DESTINATION')
+if (!filesRaw) {
+  console.error('Missing MODES_INPUT_FILES — connect a Folder node to the input')
   process.exit(1)
 }
 
-const src = resolve(source)
+if (!destination) {
+  console.error('Missing destination — connect a Folder node to the output')
+  process.exit(1)
+}
+
+let filesToCopy = []
+try {
+  const parsed = JSON.parse(filesRaw)
+  filesToCopy = Array.isArray(parsed) ? parsed : []
+} catch {
+  console.error('Invalid JSON in MODES_INPUT_FILES')
+  process.exit(1)
+}
+
 const dest = resolve(destination)
-
-if (!existsSync(src)) {
-  console.error(`Source folder does not exist: ${src}`)
-  process.exit(1)
-}
-
 if (!existsSync(dest)) {
   mkdirSync(dest, { recursive: true })
 }
 
-cpSync(src, dest, { recursive: true })
+filesToCopy = filesToCopy.filter(f => existsSync(f))
 
-console.log(`Copied files from ${src} to ${dest}`)
+for (const filePath of filesToCopy) {
+  const name = basename(filePath)
+  copyFileSync(filePath, join(dest, name))
+  console.log(`Copied: ${name}`)
+}
 
-// Output JSON so Modes can pass it to the next node
-console.log(JSON.stringify({ result: `Copied from ${src} to ${dest}` }))
+console.log(JSON.stringify({
+  result: `Copied ${filesToCopy.length} files to ${dest}`
+}))
