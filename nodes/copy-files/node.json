@@ -1,0 +1,20 @@
+{
+  "id": "copy-files",
+  "name": "Copy Files",
+  "description": "Copies all files from an input folder to an output folder",
+  "version": "1.0.0",
+  "color": "#059669",
+  "icon": "📋",
+  "category": "Files",
+  "inputs": [
+    { "id": "source", "label": "Source Folder", "type": "folder" },
+    { "id": "destination", "label": "Destination Folder", "type": "folder" }
+  ],
+  "outputs": [
+    { "id": "result", "label": "Result", "type": "string" }
+  ],
+  "run": {
+    "type": "command",
+    "cmd": "node index.js"
+  }
+}
