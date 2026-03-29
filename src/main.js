@@ -132,15 +132,70 @@ ipcMain.handle("dialog:openPath", async (_, { type }) => {
 
 // --- Pipeline Save/Load ---
 
+function getModesDir() {
+  const dir = path.join(app.getPath("userData"), "modes", "workflows");
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 ipcMain.handle("pipeline:save", async (_, { data, defaultName }) => {
+  const fileName = `${defaultName.replace(/[<>:"/\\|?*]/g, "_")}.modes.json`;
+  const filePath = path.join(getModesDir(), fileName);
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+  return { success: true, name: defaultName };
+});
+
+ipcMain.handle("pipeline:saveAs", async (_, { data, defaultName }) => {
   const result = await dialog.showSaveDialog({
-    title: "Save Pipeline",
-    defaultPath: `${defaultName}.modes.json`,
+    title: "Save Pipeline As",
+    defaultPath: path.join(getModesDir(), `${defaultName}.modes.json`),
     filters: [{ name: "Modes Pipeline", extensions: ["modes.json"] }],
   });
   if (result.canceled || !result.filePath) return { success: false };
   fs.writeFileSync(result.filePath, JSON.stringify(data, null, 2));
-  return { success: true };
+  const name = path.basename(result.filePath, ".modes.json");
+  return { success: true, name };
+});
+
+ipcMain.handle("pipeline:list", () => {
+  const dir = getModesDir();
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir)
+    .filter(f => f.endsWith(".modes.json"))
+    .map(f => {
+      const filePath = path.join(dir, f);
+      const stat = fs.statSync(filePath);
+      let nodeCount = 0;
+      try {
+        const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+        nodeCount = data.nodes?.length || 0;
+      } catch {}
+      return {
+        name: f.replace(".modes.json", ""),
+        fileName: f,
+        path: filePath,
+        modified: stat.mtime.toISOString(),
+        nodeCount,
+      };
+    })
+    .sort((a, b) => new Date(b.modified) - new Date(a.modified));
+});
+
+ipcMain.handle("pipeline:open", (_, filePath) => {
+  try {
+    return { success: true, data: JSON.parse(fs.readFileSync(filePath, "utf8")) };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle("pipeline:delete", (_, filePath) => {
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
 ipcMain.handle("pipeline:load", async () => {

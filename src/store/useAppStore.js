@@ -57,16 +57,41 @@ const useAppStore = create((set, get) => ({
   addNodeToCanvas: (definition, position) => {
     const id = `${definition.id}-${Date.now()}`
     const nodeType = definition.nodeType || 'modesNode'
-    const newNode = {
-      id,
-      type: nodeType,
-      position: position || { x: 200 + Math.random() * 200, y: 100 + Math.random() * 200 },
-      data: {
-        definitionId: definition.id,
-        inputValues: {},
-      },
+    const NODE_GAP = 350
+
+    if (!position) {
+      const { selectedNodeId, nodes } = get()
+      const selected = selectedNodeId ? nodes.find(n => n.id === selectedNodeId) : null
+      if (selected) {
+        const insertX = selected.position.x + NODE_GAP
+        const insertY = selected.position.y
+
+        // Shift any nodes at or to the right of the insert position
+        const updatedNodes = nodes.map(n => {
+          if (n.position.x >= insertX && Math.abs(n.position.y - insertY) < 200) {
+            return { ...n, position: { ...n.position, x: n.position.x + NODE_GAP } }
+          }
+          return n
+        })
+
+        position = { x: insertX, y: insertY }
+
+        const newNode = {
+          id, type: nodeType, position,
+          data: { definitionId: definition.id, inputValues: {} },
+        }
+        set({ nodes: [...updatedNodes, newNode], selectedNodeId: id })
+        return id
+      } else {
+        position = { x: 200 + Math.random() * 200, y: 100 + Math.random() * 200 }
+      }
     }
-    set(state => ({ nodes: [...state.nodes, newNode] }))
+
+    const newNode = {
+      id, type: nodeType, position,
+      data: { definitionId: definition.id, inputValues: {} },
+    }
+    set(state => ({ nodes: [...state.nodes, newNode], selectedNodeId: id }))
     return id
   },
 
@@ -116,12 +141,58 @@ const useAppStore = create((set, get) => ({
 
   clearLogs: () => set({ logs: [] }),
 
+  // --- Saved Workflows ---
+
+  savedWorkflows: [],
+
+  loadSavedWorkflows: async () => {
+    if (!window.modesAPI) return
+    const list = await window.modesAPI.pipeline.list()
+    set({ savedWorkflows: list })
+  },
+
+  deleteSavedWorkflow: async (filePath) => {
+    if (!window.modesAPI) return
+    await window.modesAPI.pipeline.delete(filePath)
+    const list = await window.modesAPI.pipeline.list()
+    set({ savedWorkflows: list })
+  },
+
+  openSavedWorkflow: async (filePath, name) => {
+    if (!window.modesAPI) return
+    const result = await window.modesAPI.pipeline.open(filePath)
+    if (result.success) {
+      set({
+        nodes: result.data.nodes || [],
+        edges: result.data.edges || [],
+        pipelineName: name || result.data.name || 'Untitled Pipeline',
+      })
+    }
+  },
+
+  runSavedWorkflow: async (filePath, name) => {
+    if (!window.modesAPI) return
+    const result = await window.modesAPI.pipeline.open(filePath)
+    if (!result.success) return
+    set({
+      nodes: result.data.nodes || [],
+      edges: result.data.edges || [],
+      pipelineName: name || result.data.name || 'Untitled Pipeline',
+    })
+    // Small delay to let state settle, then run
+    setTimeout(() => get().runPipeline(), 100)
+  },
+
   // --- Save / Load ---
 
   savePipeline: async () => {
     if (!window.modesAPI) return
     const { nodes, edges, pipelineName } = get()
-    await window.modesAPI.pipeline.save({ name: pipelineName, nodes, edges }, pipelineName)
+    const result = await window.modesAPI.pipeline.save({ name: pipelineName, nodes, edges }, pipelineName)
+    if (result.success) {
+      const list = await window.modesAPI.pipeline.list()
+      set({ savedWorkflows: list })
+    }
   },
 
   loadPipeline: async () => {

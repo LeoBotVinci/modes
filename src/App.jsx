@@ -3,6 +3,7 @@ import { ReactFlowProvider } from 'reactflow'
 import Canvas from './canvas/Canvas'
 import Sidebar from './canvas/Sidebar'
 import LogPanel from './canvas/LogPanel'
+import WorkflowPanel from './canvas/WorkflowPanel'
 import useAppStore from './store/useAppStore'
 
 export default function App() {
@@ -20,6 +21,7 @@ export default function App() {
           <ReactFlowProvider>
             <Canvas />
           </ReactFlowProvider>
+          <WorkflowPanel />
         </div>
         <LogPanel />
       </div>
