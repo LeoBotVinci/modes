@@ -1,0 +1,20 @@
+{
+  "id": "wait-timer",
+  "name": "Wait Timer",
+  "description": "Pauses the pipeline for a set duration then passes data through",
+  "version": "1.0.0",
+  "color": "#f97316",
+  "icon": "⏱️",
+  "category": "Utility",
+  "nodeType": "waitTimerNode",
+  "inputs": [
+    { "id": "trigger", "label": "In", "type": "string" }
+  ],
+  "outputs": [
+    { "id": "result", "label": "Out", "type": "string" }
+  ],
+  "run": {
+    "type": "command",
+    "cmd": "node index.js"
+  }
+}

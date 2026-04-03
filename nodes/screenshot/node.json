@@ -1,0 +1,20 @@
+{
+  "id": "screenshot",
+  "name": "Screenshot",
+  "description": "Capture a screen area and save to a folder",
+  "version": "1.0.0",
+  "color": "#ec4899",
+  "icon": "📸",
+  "category": "Utility",
+  "nodeType": "screenshotNode",
+  "inputs": [
+    { "id": "trigger", "label": "Trigger", "type": "string" }
+  ],
+  "outputs": [
+    { "id": "result", "label": "Result", "type": "string" }
+  ],
+  "run": {
+    "type": "command",
+    "cmd": "node index.js"
+  }
+}

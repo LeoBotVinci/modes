@@ -11,6 +11,7 @@ function formatSize(bytes) {
 function FolderNodeRenderer({ id, data, selected }) {
   const nodeDefinitions = useAppStore(s => s.nodeDefinitions)
   const updateNodeInputValue = useAppStore(s => s.updateNodeInputValue)
+  const folderRefreshKey = useAppStore(s => s.folderRefreshKey)
 
   const def = nodeDefinitions.find(d => d.id === data.definitionId)
   const folderPath = data.inputValues?.folder_path || ''
@@ -40,7 +41,7 @@ function FolderNodeRenderer({ id, data, selected }) {
 
   useEffect(() => {
     if (folderPath) loadFiles(folderPath)
-  }, [folderPath, loadFiles])
+  }, [folderPath, loadFiles, folderRefreshKey])
 
   const browsePath = async () => {
     if (!window.modesAPI) return

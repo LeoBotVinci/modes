@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog } from "electron";
+import { app, BrowserWindow, ipcMain, dialog, screen } from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
@@ -128,6 +128,192 @@ ipcMain.handle("dialog:openPath", async (_, { type }) => {
     properties: [type === "folder" ? "openDirectory" : "openFile"],
   });
   return result.canceled || !result.filePaths.length ? null : result.filePaths[0];
+});
+
+// --- Element Picker (Puppeteer) ---
+ipcMain.handle("browser:pickElement", async (_, { url }) => {
+  let puppeteer;
+  try {
+    puppeteer = await import("puppeteer");
+  } catch (e) {
+    return { error: "Puppeteer not installed" };
+  }
+
+  const browser = await puppeteer.default.launch({
+    headless: false,
+    defaultViewport: null,
+    args: ["--start-maximized"],
+  });
+
+  const page = (await browser.pages())[0] || await browser.newPage();
+  await page.goto(url, { waitUntil: "networkidle2", timeout: 30000 });
+
+  // Create a promise that resolves when user picks an element
+  let pickedSelector = "";
+  const pickedPromise = new Promise((resolve) => {
+    page.exposeFunction("__modesPickResult__", (sel) => {
+      pickedSelector = sel;
+      resolve();
+    });
+  });
+
+  // Inject the picker UI into the page
+  await page.evaluate(() => {
+    let lastEl = null;
+    const overlay = document.createElement("div");
+    overlay.id = "__modes_picker_overlay__";
+    overlay.style.cssText = "position:fixed;top:0;left:0;right:0;padding:10px;background:rgba(59,130,246,0.95);color:#fff;font:bold 14px sans-serif;text-align:center;z-index:2147483647;pointer-events:none;";
+    overlay.textContent = "🎯 Hover over an element and click to select it. Press Escape to cancel.";
+    document.body.appendChild(overlay);
+
+    function getSelector(el) {
+      if (el.id) return "#" + CSS.escape(el.id);
+      const parts = [];
+      while (el && el !== document.body && el !== document.documentElement) {
+        let sel = el.tagName.toLowerCase();
+        if (el.id) { parts.unshift("#" + CSS.escape(el.id)); break; }
+        if (el.className && typeof el.className === "string") {
+          const cls = el.className.trim().split(/\s+/).filter(c => c.length > 0 && !/^[0-9]/.test(c));
+          if (cls.length) sel += "." + cls.map(c => CSS.escape(c)).join(".");
+        }
+        const parent = el.parentElement;
+        if (parent) {
+          const siblings = Array.from(parent.children).filter(c => c.tagName === el.tagName);
+          if (siblings.length > 1) sel += ":nth-of-type(" + (siblings.indexOf(el) + 1) + ")";
+        }
+        parts.unshift(sel);
+        el = el.parentElement;
+      }
+      return parts.join(" > ");
+    }
+
+    document.addEventListener("mousemove", function onMove(e) {
+      if (lastEl) lastEl.style.outline = lastEl.__modesOldOutline || "";
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      if (el && el !== overlay && !overlay.contains(el)) {
+        lastEl = el;
+        el.__modesOldOutline = el.style.outline;
+        el.style.outline = "3px solid #3b82f6";
+        overlay.textContent = "🎯 " + getSelector(el);
+      }
+    }, true);
+
+    document.addEventListener("click", function onClick(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const sel = (el && el !== overlay) ? getSelector(el) : "";
+      if (lastEl) lastEl.style.outline = lastEl.__modesOldOutline || "";
+      overlay.remove();
+      window.__modesPickResult__(sel);
+    }, true);
+
+    document.addEventListener("keydown", function onKey(e) {
+      if (e.key === "Escape") {
+        if (lastEl) lastEl.style.outline = lastEl.__modesOldOutline || "";
+        overlay.remove();
+        window.__modesPickResult__("");
+      }
+    }, true);
+  });
+
+  // Wait for the user to pick or press Escape
+  await pickedPromise;
+  await browser.close();
+  return { selector: pickedSelector };
+});
+
+// --- Screenshot Area Selection ---
+ipcMain.handle("screenshot:selectArea", async () => {
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const { width, height } = primaryDisplay.size;
+
+  const tmpHtml = path.join(app.getPath("temp"), "modes_screenshot_overlay.html");
+  fs.writeFileSync(tmpHtml, `<!DOCTYPE html>
+<html><head><style>
+* { margin: 0; padding: 0; }
+body { cursor: crosshair; overflow: hidden; background: rgba(0,0,0,0.3); width: 100vw; height: 100vh; }
+#selection { position: absolute; border: 2px solid #ec4899; background: rgba(236,72,153,0.15); display: none; pointer-events: none; }
+#info { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(236,72,153,0.95); color: white; font: bold 14px sans-serif; padding: 8px 20px; border-radius: 8px; z-index: 10; pointer-events: none; }
+#coords { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); color: white; font: 13px monospace; padding: 6px 16px; border-radius: 6px; z-index: 10; pointer-events: none; display: none; }
+</style></head><body>
+<div id="info">&#128248; Click and drag to select the capture area. Press Escape to cancel.</div>
+<div id="coords"></div>
+<div id="selection"></div>
+<script>
+var sel = document.getElementById('selection');
+var coordsEl = document.getElementById('coords');
+var startX = 0, startY = 0, dragging = false;
+window.__screenshotResult__ = null;
+
+document.addEventListener('mousedown', function(e) {
+  startX = e.clientX; startY = e.clientY;
+  sel.style.left = startX + 'px'; sel.style.top = startY + 'px';
+  sel.style.width = '0px'; sel.style.height = '0px';
+  sel.style.display = 'block';
+  coordsEl.style.display = 'block';
+  dragging = true;
+});
+
+document.addEventListener('mousemove', function(e) {
+  if (!dragging) return;
+  var x = Math.min(startX, e.clientX), y = Math.min(startY, e.clientY);
+  var w = Math.abs(e.clientX - startX), h = Math.abs(e.clientY - startY);
+  sel.style.left = x + 'px'; sel.style.top = y + 'px';
+  sel.style.width = w + 'px'; sel.style.height = h + 'px';
+  coordsEl.textContent = x + ', ' + y + ' - ' + w + ' x ' + h;
+});
+
+document.addEventListener('mouseup', function(e) {
+  if (!dragging) return;
+  dragging = false;
+  var x = Math.min(startX, e.clientX), y = Math.min(startY, e.clientY);
+  var w = Math.abs(e.clientX - startX), h = Math.abs(e.clientY - startY);
+  if (w > 5 && h > 5) {
+    window.__screenshotResult__ = JSON.stringify({
+      x: x, y: y, width: w, height: h,
+      screenWidth: window.screen.width, screenHeight: window.screen.height
+    });
+  }
+});
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') { window.__screenshotResult__ = 'CANCEL'; }
+});
+</script></body></html>`);
+
+  const overlay = new BrowserWindow({
+    x: 0, y: 0, width, height,
+    frame: false, transparent: true, alwaysOnTop: true,
+    resizable: false, skipTaskbar: true, fullscreen: true,
+    webPreferences: { contextIsolation: false },
+  });
+
+  overlay.loadFile(tmpHtml);
+
+  return new Promise((resolve) => {
+    let done = false;
+    const poll = setInterval(async () => {
+      if (done || overlay.isDestroyed()) { clearInterval(poll); return; }
+      try {
+        const val = await overlay.webContents.executeJavaScript("window.__screenshotResult__");
+        if (val) {
+          done = true;
+          clearInterval(poll);
+          if (!overlay.isDestroyed()) overlay.destroy();
+          try { fs.unlinkSync(tmpHtml); } catch {}
+          if (val === "CANCEL") resolve(null);
+          else { try { resolve(JSON.parse(val)); } catch { resolve(null); } }
+        }
+      } catch { /* overlay may be destroyed */ }
+    }, 100);
+
+    overlay.on("closed", () => {
+      if (!done) { done = true; clearInterval(poll); resolve(null); }
+      try { fs.unlinkSync(tmpHtml); } catch {}
+    });
+  });
 });
 
 // --- Pipeline Save/Load ---
@@ -281,19 +467,36 @@ ipcMain.handle("pipeline:run", async (event, { nodes, edges, nodeDefinitions }) 
       }
     }
 
+    // Auto-inject any extra inputValues not covered by declared inputs
+    // (e.g., rename_options stored by custom node renderers)
+    if (def.run && def.run.cmd && node.data.inputValues) {
+      for (const [key, val] of Object.entries(node.data.inputValues)) {
+        if (!(key in inputs) && val) {
+          inputs[key] = val;
+        }
+      }
+    }
+
     event.sender.send("pipeline:log", { nodeId: node.id, message: `▶ Running: ${def.name} | inputs: ${JSON.stringify(Object.keys(inputs))}`, type: "info" });
     try {
       let result;
       if (!def.run || !def.run.cmd) {
         // Data-source node (e.g., folder) — build outputs from inputValues
         result = { ...node.data.inputValues, ...inputs };
-        // For folder nodes: generate all_files by listing the folder
-        const folderPath = result.folder_path;
+        // For folder nodes: always use user-entered path (edge inputs may carry non-path data)
+        const folderPath = node.data.inputValues?.folder_path || result.folder_path;
         if (folderPath && fs.existsSync(folderPath)) {
           const allFiles = fs.readdirSync(folderPath, { withFileTypes: true })
             .filter(e => e.isFile())
             .map(e => path.join(folderPath, e.name));
           result.all_files = JSON.stringify(allFiles);
+          result.folder_path = folderPath;
+          // If no files explicitly selected, default selected_files to all files
+          let sel = [];
+          try { sel = JSON.parse(result.selected_files || '[]'); } catch {}
+          if (!Array.isArray(sel) || sel.length === 0) {
+            result.selected_files = result.all_files;
+          }
         }
         event.sender.send("pipeline:log", { nodeId: node.id, message: `↳ ${Object.keys(result).join(", ")}`, type: "stdout" });
       } else {

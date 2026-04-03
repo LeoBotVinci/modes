@@ -9,6 +9,12 @@ contextBridge.exposeInMainWorld("modesAPI", {
   dialog: {
     openPath: (opts) => ipcRenderer.invoke("dialog:openPath", opts),
   },
+  browser: {
+    pickElement: (opts) => ipcRenderer.invoke("browser:pickElement", opts),
+  },
+  screenshot: {
+    selectArea: () => ipcRenderer.invoke("screenshot:selectArea"),
+  },
   fs: {
     list: (folderPath) => ipcRenderer.invoke("fs:list", folderPath),
   },

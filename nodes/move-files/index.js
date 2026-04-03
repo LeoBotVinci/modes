@@ -4,9 +4,9 @@ import { join, resolve, basename } from 'path'
 const filesRaw = process.env.MODES_INPUT_FILES
 const destination = process.env.MODES_INPUT_DESTINATION
 
-if (!filesRaw) {
-  console.error('Missing MODES_INPUT_FILES — connect a Folder node to the input')
-  process.exit(1)
+if (!filesRaw || filesRaw === '""' || filesRaw === '[]') {
+  console.log(JSON.stringify({ result: 'No files to move' }))
+  process.exit(0)
 }
 
 if (!destination) {

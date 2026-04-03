@@ -9,6 +9,7 @@ const useAppStore = create((set, get) => ({
   logs: [],
   pipelineName: 'Untitled Pipeline',
   selectedNodeId: null,
+  folderRefreshKey: 0,
 
   // --- Registry ---
 
@@ -107,6 +108,24 @@ const useAppStore = create((set, get) => ({
 
   setSelectedNodeId: (id) => set({ selectedNodeId: id }),
 
+  duplicateNode: () => {
+    const { selectedNodeId, nodes } = get()
+    if (!selectedNodeId) return
+    const source = nodes.find(n => n.id === selectedNodeId)
+    if (!source) return
+    const id = `${source.data.definitionId}-${Date.now()}`
+    const newNode = {
+      id,
+      type: source.type,
+      position: { x: source.position.x + 50, y: source.position.y + 50 },
+      data: {
+        definitionId: source.data.definitionId,
+        inputValues: { ...source.data.inputValues },
+      },
+    }
+    set(state => ({ nodes: [...state.nodes, newNode], selectedNodeId: id }))
+  },
+
   // --- Pipeline execution ---
 
   runPipeline: async () => {
@@ -135,7 +154,7 @@ const useAppStore = create((set, get) => ({
       }))
     } finally {
       window.modesAPI.pipeline.offLog()
-      set({ isRunning: false })
+      set(state => ({ isRunning: false, folderRefreshKey: (state.folderRefreshKey || 0) + 1 }))
     }
   },
 

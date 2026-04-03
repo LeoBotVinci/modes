@@ -9,23 +9,30 @@ import ReactFlow, {
 import 'reactflow/dist/style.css'
 import NodeRenderer from './NodeRenderer'
 import FolderNodeRenderer from './FolderNodeRenderer'
+import RenameNodeRenderer from './RenameNodeRenderer'
+import OpenUrlNodeRenderer from './OpenUrlNodeRenderer'
+import WaitTimerNodeRenderer from './WaitTimerNodeRenderer'
+import ScreenshotNodeRenderer from './ScreenshotNodeRenderer'
+import EndRunNodeRenderer from './EndRunNodeRenderer'
 import useAppStore from '../store/useAppStore'
 
-const nodeTypes = { modesNode: NodeRenderer, folderNode: FolderNodeRenderer }
+const nodeTypes = { modesNode: NodeRenderer, folderNode: FolderNodeRenderer, renameNode: RenameNodeRenderer, openUrlNode: OpenUrlNodeRenderer, waitTimerNode: WaitTimerNodeRenderer, screenshotNode: ScreenshotNodeRenderer, endRunNode: EndRunNodeRenderer }
 
 function KeyboardControls() {
   const { zoomIn, zoomOut, fitView } = useReactFlow()
+  const duplicateNode = useAppStore(s => s.duplicateNode)
 
   useEffect(() => {
     const handler = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return
       if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomIn() }
       if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomOut() }
       if (e.key === '0' || e.key === ')') { e.preventDefault(); fitView({ padding: 0.2 }) }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'd') { e.preventDefault(); duplicateNode() }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [zoomIn, zoomOut, fitView])
+  }, [zoomIn, zoomOut, fitView, duplicateNode])
 
   return null
 }

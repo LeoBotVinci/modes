@@ -1,0 +1,14 @@
+{
+  "id": "end-run",
+  "name": "End",
+  "description": "Marks the end of a pipeline — stops execution here",
+  "version": "1.0.0",
+  "color": "#ef4444",
+  "icon": "🏁",
+  "category": "Utility",
+  "nodeType": "endRunNode",
+  "inputs": [
+    { "id": "trigger", "label": "In", "type": "string" }
+  ],
+  "outputs": []
+}

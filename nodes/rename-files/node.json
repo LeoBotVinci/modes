@@ -1,0 +1,20 @@
+{
+  "id": "rename-files",
+  "name": "Rename Files",
+  "description": "Move files to destination with renamed filenames",
+  "version": "1.0.0",
+  "color": "#8b5cf6",
+  "icon": "✏️",
+  "category": "Files",
+  "nodeType": "renameNode",
+  "inputs": [
+    { "id": "files", "label": "Files In", "type": "json" }
+  ],
+  "outputs": [
+    { "id": "result", "label": "Result", "type": "string" }
+  ],
+  "run": {
+    "type": "command",
+    "cmd": "node index.js"
+  }
+}
